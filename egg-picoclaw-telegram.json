@@ -1,0 +1,163 @@
+{
+  "_comment": "PicoClaw Telegram gateway egg for Pterodactyl. https://github.com/fikmds/picoclaw-egg-pterodactyl",
+  "meta": {
+    "version": "PTDL_v2",
+    "update_url": null
+  },
+  "exported_at": "2026-12-02T04:39:41+00:00",
+  "name": "PicoClaw Telegram",
+  "author": "fikxzmodss@gmail.com",
+  "description": "PicoClaw Telegram gateway egg for Pterodactyl. Configure bot token, user whitelist, OpenAI-compatible base URL, model and API key from the Startup tab - the gateway starts and connects to Telegram directly, no manual setup.",
+  "features": null,
+  "docker_images": {
+    "Debian": "ghcr.io/pterodactyl/yolks:debian"
+  },
+  "file_denylist": [],
+  "startup": "#!/bin/bash\n# PicoClaw Telegram gateway - config + status generated from panel variables on every start\nCONTAINER_DIR=\"${CONTAINER_DIR:-/home/container}\"\n[ -d \"$CONTAINER_DIR\" ] || CONTAINER_DIR=\"$(pwd)\"\ncd \"$CONTAINER_DIR\" || { echo \"FATAL: cannot enter container directory\"; exit 1; }\nPWD_NOW=\"$(pwd)\"\n\n# workspace auto-follows the container directory unless overridden\nWS=\"${WORKSPACE_DIR:-}\"\n[ -z \"$WS\" ] && WS=\"$PWD_NOW/.picoclaw/workspace\"\ncase \"$WS\" in \"~\") WS=\"$HOME\" ;; \"~/\"*) WS=\"$HOME/${WS#\\~/}\" ;; esac\n[ \"${WS#/}\" = \"$WS\" ] && WS=\"$PWD_NOW/$WS\"\nCFG=.picoclaw/config.json\nmkdir -p \"$WS\"/skills \"$WS\"/sessions \"$WS\"/state \"$WS\"/memory \"$WS\"/cron .picoclaw/logs 2>/dev/null\nchmod 700 .picoclaw 2>/dev/null\n\nMODEL_V=\"${MODEL_ID:-unset}\"\nBASE_V=\"${BASE_URL:-unset}\"\nMV=false; [ \"${USE_MARKDOWN_V2:-0}\" = \"1\" ] && MV=true\nDELAY=\"${MEDIA_GROUP_DELAY:-0}\"\nSTATUS=\"${SHOW_STATUS:-1}\"\n\nif [ \"${ALLOW_ALL:-0}\" = \"1\" ]; then\n  A=\"\"; WL_DESC=\"ALL USERS (open access)\"\nelse\n  A=\"$(printf '%s' \"${ALLOW_FROM:-}\" | tr -d ' \"' | awk -F, '{for(i=1;i<=NF;i++) if($i!=\"\") printf \"%s\\\"%s\\\"\",(c++?\",\":\"\"),$i}')\"\n  if [ -z \"$A\" ]; then WL_DESC=\"DENY ALL (whitelist empty)\"; else WL_DESC=\"$A\"; fi\nfi\n\nif [ \"${AUTO_CONFIG:-1}\" = \"1\" ]; then\n  printf '{\"agents\": {\"defaults\": {\"workspace\": \"%s\",\"model_name\": \"default\"} },\"model_list\": [{\"model_name\": \"default\",\"model\": \"openai/%s\",\"api_base\": \"%s\",\"api_key\": \"%s\"}],\"channel_list\": {\"telegram\": {\"type\": \"telegram\",\"enabled\": true,\"allow_from\": [%s],\"settings\": {\"token\": \"%s\",\"base_url\": \"\",\"proxy\": \"%s\",\"use_markdown_v2\": %s,\"media_group_delay_ms\": %s} } } }\\n' \\\n    \"$WS\" \"$MODEL_ID\" \"$BASE_URL\" \"$API_KEY\" \"$A\" \"$TELEGRAM_BOT_TOKEN\" \"${PROXY:-}\" \"$MV\" \"$DELAY\" > \"$CFG\" && chmod 600 \"$CFG\"\n  CFG_DESC=\"written from panel variables\"\nelse\n  CFG_DESC=\"AUTO_CONFIG=0 - existing config kept\"\nfi\n\n# keep only the newest rotated backup of each file\nfor f in config.json .security.yml; do\n  ls -1 .picoclaw/$f.*.bak 2>/dev/null | sort -r | tail -n +2 | xargs -r rm -f 2>/dev/null\ndone\n\nSTATUS_TXT=.picoclaw/logs/status.txt\n: > \"$STATUS_TXT\"\nIW=55\nrow() { printf '\\033[%sm│ %-54.54s│\\033[0m\\n' \"$2\" \"$1\"; printf '│ %-54.54s│\\n' \"$1\" >> \"$STATUS_TXT\"; }\nsep() { printf '\\033[1;36m%s\\033[0m\\n' \"$1\"; printf '%s\\n' \"$1\" >> \"$STATUS_TXT\"; }\nBAR=\"$(printf '─%.0s' $(seq 1 $IW))\"\n\nif [ \"$STATUS\" = \"1\" ]; then\n  sep \"╭${BAR}╮\"\n  row \"PicoClaw Telegram Gateway\" \"1;36\"\n  sep \"├${BAR}┤\"\n  row \"pwd        $PWD_NOW\" \"0;37\"\n  sep \"├${BAR}┤\"\n  row \"model      $MODEL_V\" \"0;37\"\n  row \"api base   $BASE_V\" \"0;37\"\n  KC=\"2;37\"; [ -z \"$API_KEY\" ] && KC=\"1;31\"\n  row \"api key    $([ -n \"$API_KEY\" ] && echo configured || echo MISSING)\" \"$KC\"\n  KC=\"2;37\"; [ -z \"$TELEGRAM_BOT_TOKEN\" ] && KC=\"1;31\"\n  row \"bot token  $([ -n \"$TELEGRAM_BOT_TOKEN\" ] && echo configured || echo MISSING)\" \"$KC\"\n  row \"whitelist  $WL_DESC\" \"1;33\"\n  row \"autoconfig $CFG_DESC\" \"0;37\"\n  sep \"├${BAR}┤\"\n  row \"user       uid=$(id -u) gid=$(id -g)  home=$HOME\" \"0;37\"\n  row \"workspace  $WS\" \"0;37\"\n  row \"folders    read/write\" \"1;32\"\n  for d in .picoclaw .picoclaw/logs \"$WS\" \"$WS\"/skills \"$WS\"/sessions \"$WS\"/state \"$WS\"/memory \"$WS\"/cron; do\n    [ -d \"$d\" ] && row \"  ${d#$PWD/}  $(stat -c '%A %u:%g' \"$d\" 2>/dev/null)\" \"2;37\"\n  done\n  row \"secrets are never printed\" \"2;33\"\n  sep \"╰${BAR}╯\"\nfi\n\nif [ ! -x ./picoclaw ]; then\n  echo -e \"\\033[1;31mERROR: ./picoclaw binary missing in $PWD_NOW\\033[0m\" | tee -a \"$STATUS_TXT\"\n  exit 1\nfi\nif [ -z \"$TELEGRAM_BOT_TOKEN\" ]; then\n  echo -e \"\\033[1;31mERROR: TELEGRAM_BOT_TOKEN is empty - cannot connect\\033[0m\" | tee -a \"$STATUS_TXT\"\n  exit 1\nfi\nif [ \"${AUTO_CONFIG:-1}\" = \"1\" ] && [ -z \"$API_KEY\" ]; then\n  echo -e \"\\033[1;33mWARN: API_KEY is empty - model calls will fail\\033[0m\" | tee -a \"$STATUS_TXT\"\nfi\n\nif [ \"$STATUS\" = \"1\" ]; then\n  echo -e \"\\033[1;32mGateway starting - connecting to Telegram ...\\033[0m\"\n  echo \"Gateway starting ...\" >> \"$STATUS_TXT\"\nfi\nexec ./picoclaw gateway",
+  "config": {
+    "files": {},
+    "startup": "",
+    "logs": "",
+    "stop": "^C",
+    "extends": null
+  },
+  "scripts": {
+    "installation": {
+      "script": "#!/bin/bash\n# PicoClaw installer for Pterodactyl\nset -e\nmkdir -p /mnt/server && cd /mnt/server\n\ncase \"$(uname -m)\" in\n  x86_64|amd64) ARCH=\"x86_64\" ;;\n  aarch64|arm64) ARCH=\"arm64\" ;;\n  *) echo \"Unsupported architecture: $(uname -m)\"; exit 1 ;;\nesac\n\nif [ -z \"${PICOCLAW_VERSION}\" ] || [ \"${PICOCLAW_VERSION}\" = \"latest\" ]; then\n  URL=\"https://github.com/sipeed/picoclaw/releases/latest/download/picoclaw_Linux_${ARCH}.tar.gz\"\nelse\n  URL=\"https://github.com/sipeed/picoclaw/releases/download/${PICOCLAW_VERSION}/picoclaw_Linux_${ARCH}.tar.gz\"\nfi\n\necho \"Downloading: ${URL}\"\ncurl -fsSL \"${URL}\" -o picoclaw.tar.gz\ntar xzf picoclaw.tar.gz\nrm -f picoclaw.tar.gz picoclaw-launcher\nchmod +x picoclaw 2>/dev/null || true\n\nmkdir -p /mnt/server/.picoclaw/workspace /mnt/server/.picoclaw/logs\nchmod 700 /mnt/server/.picoclaw\n\necho \"Installed: $(./picoclaw --version 2>/dev/null || echo picoclaw)\"\necho \"Done. Fill the Startup variables (bot token, whitelist, API) and press Start.\"\n",
+      "container": "ghcr.io/pterodactyl/installers:debian",
+      "entrypoint": "bash"
+    }
+  },
+  "variables": [
+    {
+      "name": "PicoClaw Version",
+      "description": "GitHub release tag (e.g. v0.2.9) or latest. Used at install/reinstall.",
+      "env_variable": "PICOCLAW_VERSION",
+      "default_value": "latest",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:20",
+      "field_type": "text"
+    },
+    {
+      "name": "Telegram Bot Token",
+      "description": "Bot token from @BotFather.",
+      "env_variable": "TELEGRAM_BOT_TOKEN",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:200",
+      "field_type": "text"
+    },
+    {
+      "name": "Telegram Whitelist",
+      "description": "Telegram user IDs allowed to chat, comma separated (get yours from @userinfobot).",
+      "env_variable": "ALLOW_FROM",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:300",
+      "field_type": "text"
+    },
+    {
+      "name": "Allow All Users",
+      "description": "1 = allow every Telegram user (ignores the whitelist), 0 = whitelist only.",
+      "env_variable": "ALLOW_ALL",
+      "default_value": "0",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|in:0,1",
+      "field_type": "text"
+    },
+    {
+      "name": "Base URL",
+      "description": "OpenAI-compatible API endpoint used as api_base.",
+      "env_variable": "BASE_URL",
+      "default_value": "https://api.openai.com/v1",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:200",
+      "field_type": "text"
+    },
+    {
+      "name": "Model ID",
+      "description": "Model identifier at the provider, e.g. gpt-4o-mini.",
+      "env_variable": "MODEL_ID",
+      "default_value": "gpt-4o-mini",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:100",
+      "field_type": "text"
+    },
+    {
+      "name": "API Key",
+      "description": "Provider API key. Leave empty if the endpoint needs none.",
+      "env_variable": "API_KEY",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:300",
+      "field_type": "text"
+    },
+    {
+      "name": "Telegram Proxy",
+      "description": "Optional proxy URL for the Telegram API, e.g. socks5://host:port.",
+      "env_variable": "PROXY",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:200",
+      "field_type": "text"
+    },
+    {
+      "name": "Markdown V2",
+      "description": "Use Telegram MarkdownV2 formatting (1 = on, 0 = off).",
+      "env_variable": "USE_MARKDOWN_V2",
+      "default_value": "0",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|in:0,1",
+      "field_type": "text"
+    },
+    {
+      "name": "Media Group Delay",
+      "description": "Delay in milliseconds when grouping album media.",
+      "env_variable": "MEDIA_GROUP_DELAY",
+      "default_value": "0",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|integer|min:0|max:5000",
+      "field_type": "text"
+    },
+    {
+      "name": "Workspace Dir",
+      "description": "Agent workspace (skills, sessions, memory). Empty = auto: <container dir>/.picoclaw/workspace.",
+      "env_variable": "WORKSPACE_DIR",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:200",
+      "field_type": "text"
+    },
+    {
+      "name": "Auto Config",
+      "description": "1 = rewrite config.json from panel variables on every start, 0 = keep an existing config.json.",
+      "env_variable": "AUTO_CONFIG",
+      "default_value": "1",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|in:0,1",
+      "field_type": "text"
+    },
+    {
+      "name": "Show Status",
+      "description": "Print the startup status report to the console (1 = on, 0 = off).",
+      "env_variable": "SHOW_STATUS",
+      "default_value": "1",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|in:0,1",
+      "field_type": "text"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+# editor / OS noise
+.DS_Store
+*.swp
+
+# never commit real credentials
+.env
+*.secret
