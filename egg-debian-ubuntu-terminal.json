@@ -1,0 +1,64 @@
+{
+  "_comment": "Debian / Ubuntu terminal egg for Pterodactyl. https://github.com/fikmds/PicoClaw-Egg-Pterodactyl",
+  "meta": {
+    "version": "PTDL_v2",
+    "update_url": null
+  },
+  "exported_at": "2026-12-03T12:09:38+00:00",
+  "name": "Debian / Ubuntu Terminal",
+  "author": "fikxzmodss@gmail.com",
+  "description": "Interactive Linux terminal egg for Pterodactyl. Pick Debian 12/13 or Ubuntu 24.04 as the container image and use the console as a shell: every line you send is executed inside the container. Persistent /home/container, custom .bashrc, MOTD and an optional startup.sh hook.",
+  "features": null,
+  "docker_images": {
+    "Ubuntu 24.04 LTS": "ghcr.io/pterodactyl/yolks:ubuntu_24.04",
+    "Ubuntu (latest)": "ghcr.io/pterodactyl/yolks:ubuntu",
+    "Debian 13 (Trixie)": "ghcr.io/pterodactyl/yolks:debian_trixie",
+    "Debian 12 (Bookworm)": "ghcr.io/pterodactyl/yolks:debian_bookworm",
+    "Debian (latest)": "ghcr.io/pterodactyl/yolks:debian"
+  },
+  "file_denylist": [],
+  "startup": "cd /home/container || exit 1\nexport HOME=/home/container\nexport TERM=\"${TERM:-xterm-256color}\"\nexport PATH=\"$HOME/.local/bin:$PATH\"\nchmod 700 \"$HOME\" 2>/dev/null\n[ -f \"$HOME/.bashrc\" ] || printf '%s\\n' 'export PS1=\"\\[\\e[1;32m\\]\\u@\\[\\e[1;36m\\]\\h\\[\\e[0m\\]:\\[\\e[1;34m\\]\\w\\[\\e[0m\\]\\$ \"' >> \"$HOME/.bashrc\" 2>/dev/null\nif [ \"${SHOW_MOTD}\" = \"1\" ]; then\n  OS_NAME=$( . /etc/os-release 2>/dev/null; echo \"$PRETTY_NAME\" )\n  [ -n \"$OS_NAME\" ] || OS_NAME=Linux\n  KERNEL=$(uname -r)\n  CORES=$(nproc 2>/dev/null || echo 1)\n  MEM_MB=$(awk '/MemTotal/{printf \"%d\", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)\n  printf '\\n\\033[1;36m+--------------------------------------------------------------+\\033[0m\\n'\n  printf '\\033[1;36m| \\033[1;37m%-60.60s\\033[1;36m |\\033[0m\\n' \" Linux Terminal - ${OS_NAME}\"\n  printf '\\033[1;36m+--------------------------------------------------------------+\\033[0m\\n'\n  printf '\\033[1;36m| \\033[0m%-60.60s\\033[1;36m |\\033[0m\\n' \" kernel   : ${KERNEL}\"\n  printf '\\033[1;36m| \\033[0m%-60.60s\\033[1;36m |\\033[0m\\n' \" user      : uid=$(id -u) gid=$(id -g) $(id -un 2>/dev/null)\"\n  printf '\\033[1;36m| \\033[0m%-60.60s\\033[1;36m |\\033[0m\\n' \" cores/ram : ${CORES} vCPU / ${MEM_MB} MB\"\n  printf '\\033[1;36m| \\033[0m%-60.60s\\033[1;36m |\\033[0m\\n' \" home      : $HOME\"\n  printf '\\033[1;36m| \\033[0m%-60.60s\\033[1;36m |\\033[0m\\n' \" disk      : $(df -h \"$HOME\" | awk 'NR==2{print $2\" total, \"$4\" free\"}')\"\n  printf '\\033[1;36m+--------------------------------------------------------------+\\033[0m\\n'\n  printf ' Type commands directly in this console. \"exit\" stops the server.\\n\\n'\nfi\nif [ \"${RUN_STARTUP_SCRIPT}\" = \"1\" ] && [ -f \"$HOME/startup.sh\" ]; then\n  echo \"[egg] running $HOME/startup.sh\"\n  bash \"$HOME/startup.sh\"\nfi\nexec \"${SHELL_BIN:-bash}\" -i",
+  "config": {
+    "files": {},
+    "startup": "",
+    "logs": "",
+    "stop": "^C",
+    "extends": null
+  },
+  "scripts": {
+    "installation": {
+      "script": "#!/bin/bash\n# Debian / Ubuntu terminal egg - installer\nset -e\nmkdir -p /mnt/server && cd /mnt/server\n\nmkdir -p projects downloads bin .local/bin\n\ncat > .bashrc <<'BASHRC'\n# ~/.bashrc - Debian / Ubuntu terminal egg\nexport PS1='\\[\\e[1;32m\\]\\u@\\[\\e[1;36m\\]\\h\\[\\e[0m\\]:\\[\\e[1;34m\\]\\w\\[\\e[0m\\]\\$ '\nexport PATH=\"$HOME/.local/bin:$HOME/bin:$PATH\"\nexport HISTSIZE=5000\nexport HISTFILESIZE=10000\nexport EDITOR=\"${EDITOR:-nano}\"\nshopt -s checkwinsize histappend 2>/dev/null\nalias ll='ls -alF'\nalias la='ls -A'\nalias l='ls -CF'\nalias ..='cd ..'\nalias ...='cd ../..'\nif [ -f \"$HOME/.bash_aliases\" ]; then . \"$HOME/.bash_aliases\"; fi\nBASHRC\n\ncat > .profile <<'PROFILE'\n[ -n \"$BASH_VERSION\" ] && [ -f \"$HOME/.bashrc\" ] && . \"$HOME/.bashrc\"\nPROFILE\n\ncat > startup.sh.example <<'EXAMPLE'\n#!/bin/bash\n# Runs before the console shell starts (when RUN_STARTUP_SCRIPT=1).\n# Rename to startup.sh to activate. Keep it non-blocking: long-running\n# services should be backgrounded, e.g.  nohup ./app > app.log 2>&1 &\necho \"[startup.sh] hello from $(hostname) on $(. /etc/os-release; echo \"$PRETTY_NAME\")\"\nEXAMPLE\n\nchmod 644 .bashrc .profile startup.sh.example\nchmod 755 bin .local/bin\nchmod 700 . 2>/dev/null || true\n\n. /etc/os-release 2>/dev/null || true\necho \"Installed terminal for ${PRETTY_NAME:-Linux}:\"\nfor c in bash sh git curl wget nano vim python3 node tar unzip; do\n  p=$(command -v \"$c\" 2>/dev/null) && echo \"  [ok] $c -> $p\" || echo \"  [--] $c not in image\"\ndone\necho \"Done. Press Start and type commands in the console.\"",
+      "container": "ghcr.io/pterodactyl/installers:debian",
+      "entrypoint": "bash"
+    }
+  },
+  "variables": [
+    {
+      "name": "Shell",
+      "description": "Interactive shell started on boot: bash or sh.",
+      "env_variable": "SHELL_BIN",
+      "default_value": "bash",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|in:bash,sh"
+    },
+    {
+      "name": "Show MOTD",
+      "description": "Print the system banner (OS, kernel, uid, cores, RAM, disk) on boot.",
+      "env_variable": "SHOW_MOTD",
+      "default_value": "1",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|in:0,1"
+    },
+    {
+      "name": "Run startup.sh",
+      "description": "Run /home/container/startup.sh before the shell starts, if the file exists.",
+      "env_variable": "RUN_STARTUP_SCRIPT",
+      "default_value": "1",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|in:0,1"
+    }
+  ]
+}
